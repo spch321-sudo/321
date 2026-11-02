@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.1";
+  var VERSION = "1.4.2";
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
   var THEME_KEY = "ls321_theme";
@@ -2728,7 +2728,7 @@ var UI_ZS = {
       var hadCtrl = !!navigator.serviceWorker.controller, swReloaded = false, swPending = false;
       var busy = function () {
         var a = document.activeElement;
-        return !!(qs(".hlsheet-mask") || qs(".gxsmask.on, #gxuBox.on") || (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) || state.sending);
+        return !!(qs(".hlsheet-mask") || qs(".gxsmask.on, #gxuBox.on") || (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) || state.sending || (window.CR && CR.on && CR.on()));
       };
       var doReload = function () {
         if (swReloaded) return;

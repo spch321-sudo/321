@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<script>(function(){try{var q=location.search,m=q.match(/[?&]join=([A-Za-z0-9]{6})/);if(m){sessionStorage.setItem('cr_j',JSON.stringify({j:m[1],s:/[?&]screen=1/.test(q)?1:0,t:Date.now()}));}else{var o=JSON.parse(sessionStorage.getItem('cr_j')||'null');if(o&&Date.now()-o.t<20000){history.replaceState(null,'',location.pathname+'?join='+o.j+(o.s?'&screen=1':'')+location.hash);}}if(/[?&]screen=1/.test(location.search))window.CR_SCREEN=true;}catch(e){}})();</script>
 <script>/* 三語：在其他程式載入前先定好頁面語言（美圖工作室、聚會卡都看它） */
 (function(){try{var l=localStorage.getItem("ls321_lang");var h=document.documentElement;
 if(l==="en"){h.setAttribute("lang","en");h.setAttribute("data-lang","en");document.title="Living Out 321";}
@@ -92,6 +93,23 @@ header.topbar .brand img{width:26px;height:26px;border-radius:6px;}
 header.topbar .spacer{flex:1;}
 #fontBtn{margin-left:8px; width:34px; height:30px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--accent); font-family:"Noto Serif TC",serif; font-weight:900; font-size:15px; line-height:1; padding:0; cursor:pointer;}
 #fontBtn sup{font-size:9px; margin-left:1px;}
+#crTop{margin-left:8px; width:34px; height:30px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--accent); font-size:15px; line-height:1; cursor:pointer;}
+#crTop.on{background:#1F3F8F; border-color:#1F3F8F;}
+.crchip{position:fixed;right:10px;top:calc(56px + env(safe-area-inset-top));z-index:58;border:0;border-radius:999px;padding:7px 14px 7px 10px;font:inherit;font-size:12.5px;background:#1F3F8F;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.22);max-width:78vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.crchip .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#5BD38A;margin-right:6px;vertical-align:1px;animation:crp 1.6s infinite}
+.crchip.wait .dot{background:#F2C14E}.crchip.off{background:#8a5d1c}.crchip.off .dot{background:#fff;animation:none}
+@keyframes crp{0%,100%{opacity:1}50%{opacity:.35}}
+.crmask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:420;display:flex;align-items:flex-end}
+.crcard{background:var(--surface);color:var(--ink);width:100%;max-width:640px;margin:0 auto;max-height:88vh;overflow-y:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box}
+.crst{font-weight:700;font-size:17px;margin-bottom:10px;color:var(--accent-ink)}
+.crk{font-size:13px;color:var(--ink-soft);text-align:center;margin-top:6px}.crcode{font-size:34px;font-weight:800;letter-spacing:.12em;text-align:center;color:var(--accent);margin:2px 0 8px;font-variant-numeric:tabular-nums}
+.crqr{display:flex;justify-content:center;margin:4px 0}.crqr img{width:180px;height:180px;image-rendering:pixelated;background:#fff;border-radius:10px;padding:4px}
+.crcount{text-align:center;font-weight:700;margin:10px 0 4px}.cracts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}.crtip{line-height:1.7;font-size:14px;margin:8px 0}
+.crxs{font-size:12.5px;color:var(--ink-soft);line-height:1.6}.crcard .center{text-align:center}.crcard .block{width:100%}.crcard .big{padding:13px;font-size:16px}
+.crscr{margin:12px 0 4px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)}.crscr p{margin:4px 0 8px}
+.crjoin{display:flex;gap:8px;margin-top:6px}.crjoin input{flex:1;min-width:0;font:inherit;font-size:18px;letter-spacing:.1em;padding:10px 12px;border:1px solid var(--border-strong);border-radius:12px;background:var(--bg);color:var(--ink);text-align:center}
+.cr-pt{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px;background:var(--gold-soft);animation:crpt 1.4s ease-out 1}
+@keyframes crpt{0%{box-shadow:0 0 0 0 rgba(169,118,47,.7)}100%{box-shadow:0 0 0 10px rgba(169,118,47,0)}}
 .fontpop{position:fixed; z-index:450; background:var(--surface); border:1px solid var(--border-strong); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); padding:6px; display:flex; flex-direction:column; min-width:130px;}
 .fontpop .fp-t{font-size:11.5px; color:var(--ink-faint); padding:4px 10px 6px;}
 .fontpop button{border:none; background:transparent; color:var(--ink); text-align:left; padding:9px 12px; border-radius:8px; font-family:inherit; cursor:pointer; display:flex; justify-content:space-between; gap:12px;}
@@ -541,6 +559,7 @@ else if(l==="zs"){q("bootText","落实321载入中…");q("bootDiagMsg","载入�
   <div class="langswitch" id="langswitch">
     <button data-lang="zh" class="active">繁</button><button data-lang="zs">简</button><button data-lang="en">EN</button>
   </div>
+  <button type="button" id="crTop" aria-label="co-read">📡</button>
   <button type="button" id="fontBtn" aria-label="字級">A<sup>±</sup></button>
 </header>
 
@@ -573,6 +592,7 @@ else if(l==="zs"){q("bootText","落实321载入中…");q("bootDiagMsg","载入�
 
 <script src="aud321.js"></script>
 <script src="app.js"></script>
+<script src="coread.js?v=1.4.2"></script>
 <script id="gxuScript">/* ===== GXU 美圖工作室（獨立版，v1.3.202610201200）：不依賴本 App 的內部結構，自帶狀態、我的作品與入口 ===== */
 (function () {
 'use strict';
