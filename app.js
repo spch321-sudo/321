@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.2";
+  var VERSION = "1.4.3";
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
   var THEME_KEY = "ls321_theme";
@@ -2461,14 +2461,20 @@ var UI_ZS = {
         '<button type="button" class="hlr" data-r="minus" aria-label="-">−</button>' +
         '<span class="hlr-n"></span>' +
         '<button type="button" class="hlr" data-r="plus" aria-label="+">＋</button>' +
-        '<button type="button" class="hlr" data-r="para">' + esc(L3("整段", "Paragraph")) + '</button></div>' +
+        '<button type="button" class="hlr" data-r="para">' + esc(L3("整段", "Paragraph")) + '</button>' +
+        '<button type="button" class="hlr" data-r="sec">' + esc(L3("整節", "Whole section")) + '</button></div>' +
         '<div class="hlsheet-rhint">' + esc(L3("按 ＋ 往下多畫一句、按「↑前一句」往上加一句，畫線就不只一句，可以連成一整段。「整段」是這一段的全部句子。", "Tap ＋ to add the next sentence, or “↑ Previous” to add the one before, so a highlight can run across several sentences. “Paragraph” highlights the whole paragraph.")) + '</div>' +
         '<textarea class="hlsheet-ta" placeholder="' + esc(t().hlReflectionPlaceholder) + '">' + esc(h.note || "") + '</textarea>' +
         '<div class="hlsheet-acts4">' +
         '<button type="button" data-act="save" class="btn primary">' + esc(L3("儲存", "Save")) + '</button>' +
         '<button type="button" data-act="ask" class="btn">✨ ' + esc(t().hlAskXz) + '</button>' +
-        '<button type="button" data-act="card" class="btn">🖼 ' + esc(L3("做成美圖", "Make a card")) + '</button>' +
+'<button type="button" data-act="card" class="btn">🖼 ' + esc(L3("做成美圖", "Make a card")) + '</button>' +
+        '<button type="button" data-act="read" class="btn">🔊 ' + esc(L3("朗讀這句", "Read this")) + '</button>' +
+        '<button type="button" data-act="from" class="btn">▶ ' + esc(L3("從這裡朗讀", "Read from here")) + '</button>' +
+        '<button type="button" data-act="copy" class="btn">⧉ ' + esc(L3("複製", "Copy")) + '</button>' +
+        '<button type="button" data-act="share" class="btn">↗ ' + esc(L3("分享", "Share")) + '</button>' +
         '<button type="button" data-act="remove" class="btn">' + esc(L3("取消畫線", "Remove highlight")) + '</button>' +
+        '<button type="button" data-act="close" class="btn">' + esc(L3("關閉", "Close")) + '</button>' +
         '</div></div>';
       document.body.appendChild(mask);
       mask.addEventListener("click", function (e) { if (e.target === mask) closeHlSheet(); });
@@ -2490,6 +2496,7 @@ var UI_ZS = {
           else if (k === "plus" && r.b < r.all.length - 1) addHl(r.all[r.b + 1], col);
           else if (k === "minus" && r.list.length > 1) delHl(r.b > r.i ? r.all[r.b] : r.all[r.a]);
           else if (k === "para") qsa(".sent", span.parentNode).forEach(function (s) { addHl(s, col); });
+          else if (k === "sec") { var nb = r.all.length; r.all.forEach(function (s) { addHl(s, col); }); uiToast(L3("已畫整節，共 ", "Whole section highlighted: ") + nb + L3(" 句", nb === 1 ? " sentence" : " sentences")); }
           saveUser(); refresh();
         });
       });
@@ -2528,6 +2535,29 @@ var UI_ZS = {
         var ref = (state.lang === "en" ? "Living Out 321 · " : L3("落實321・", "")) + (ch.numFull || "");
         try { window.GXU.open({ text: text, ref: ref, note: note, plain: true }); }
         catch (e) { uiToast(L3("美圖工作室還在載入，請稍後再試", "The card studio is still loading — please try again")); }
+      });
+      function hlOutText() {
+        var note = keepNote(), ref = (state.lang === "en" ? "Living Out 321 · " : L3("落實321・", "")) + (ch.numFull || "");
+        var q = state.lang === "en" ? "\u201c" + runText(runOf(span)) + "\u201d" : "\u300c" + runText(runOf(span)) + "\u300d";
+        return q + "\n\u2014\u2014 " + ref + (note ? "\n\n" + note : "") + "\n\n" + (state.lang === "en" ? "Kingdom 321 Online Fellowship" : L3("國度321空中團契", "")) + "\n" + location.origin + location.pathname.replace(/index\.html$/, "");
+      }
+      mask.querySelector('[data-act="read"]').addEventListener("click", function () {
+        var txt = runText(runOf(span)); keepNote(); closeHlSheet(); renderHlNote(p, sec, pidx, idx);
+        speakToggle("hl:" + chId, function () { return [txt]; }, ch.numFull + "　" + ch.title, function () { return [span]; });
+      });
+      mask.querySelector('[data-act="from"]').addEventListener("click", function () {
+        var all = secSpans(sec), i0 = Math.max(0, all.indexOf(span)), els = all.slice(i0);
+        keepNote(); closeHlSheet(); renderHlNote(p, sec, pidx, idx);
+        speakToggle("hlf:" + chId, function () { return els.map(function (e) { return e.textContent; }); }, ch.numFull + "　" + ch.title, function () { return els; });
+      });
+      mask.querySelector('[data-act="copy"]').addEventListener("click", function () { copyText(hlOutText(), this); });
+      mask.querySelector('[data-act="share"]').addEventListener("click", function () {
+        var tx = hlOutText();
+        if (navigator.share) navigator.share({ text: tx }).catch(function (e) { if (!e || e.name !== "AbortError") copyText(tx, null); });
+        else { copyText(tx, null); uiToast(t().copied); }
+      });
+      mask.querySelector('[data-act="close"]').addEventListener("click", function () {
+        keepNote(); closeHlSheet(); renderHlNote(p, sec, pidx, idx);
       });
       mask.querySelector('[data-act="remove"]').addEventListener("click", function () {
         runOf(span).list.forEach(delHl);
