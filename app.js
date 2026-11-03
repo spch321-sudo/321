@@ -5,7 +5,8 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.3";
+  var VERSION = "1.4.4";
+  window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
   var THEME_KEY = "ls321_theme";
@@ -2753,36 +2754,7 @@ var UI_ZS = {
       finishBoot();
       qs("#view").innerHTML = '<div class="empty">' + L3("載入內容失敗，請檢查網路連線後重新整理。", "Couldn't load the content. Please check your connection and reload.") + '<br><span style="font-size:11px;">' + esc(String(err)) + '</span></div>';
     });
-    // 舊版本自動更新：每次開啟、回到前景、每 30 分鐘檢查一次；新版接手後自動重新載入（正在打字或開著面板時，等下次回到 App 再換）
-    if ("serviceWorker" in navigator) {
-      var hadCtrl = !!navigator.serviceWorker.controller, swReloaded = false, swPending = false;
-      var busy = function () {
-        var a = document.activeElement;
-        return !!(qs(".hlsheet-mask") || qs(".gxsmask.on, #gxuBox.on") || (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) || state.sending || (window.CR && CR.on && CR.on()));
-      };
-      var doReload = function () {
-        if (swReloaded) return;
-        if (busy()) { swPending = true; return; }
-        swReloaded = true;
-        try { sessionStorage.setItem("ls321_updated", "1"); } catch (e) {}
-        location.reload();
-      };
-      navigator.serviceWorker.addEventListener("controllerchange", function () { if (hadCtrl) doReload(); hadCtrl = true; });
-      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) {
-        var up = function () { try { reg.update().catch(function () {}); } catch (e) {} };
-        if (reg.waiting && navigator.serviceWorker.controller) reg.waiting.postMessage("SKIP_WAITING");
-        reg.addEventListener("updatefound", function () {
-          var nw = reg.installing; if (!nw) return;
-          nw.addEventListener("statechange", function () { if (nw.state === "installed" && navigator.serviceWorker.controller) nw.postMessage("SKIP_WAITING"); });
-        });
-        setInterval(up, 30 * 60000);
-        document.addEventListener("visibilitychange", function () {
-          if (document.hidden) return;
-          if (swPending) { swPending = false; doReload(); return; }
-          up();
-        });
-      }).catch(function () {});
-    }
+    // 自動更新改由 upd321.js 掛件負責（version.json 輪詢＋SW 更新＋空閒時自動套用，忙碌只顯示更新條）
     try { if (sessionStorage.getItem("ls321_updated")) { sessionStorage.removeItem("ls321_updated"); setTimeout(function () { uiToast(L3("已自動更新到最新版 v", "Updated to the latest version v") + VERSION); }, 1200); } } catch (e) {}
   }
   init();
