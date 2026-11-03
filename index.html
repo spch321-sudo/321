@@ -537,6 +537,20 @@ html.fs-xxl .fuwrap .fuchip,html.fs-xxl .audlist button{font-size:18px;}
 .chatinput{position:sticky;bottom:calc(var(--tabbar-h, 62px) + env(safe-area-inset-bottom));z-index:6}
 .chatlog > *{scroll-margin-top:72px;scroll-margin-bottom:calc(var(--tabbar-h, 62px) + 96px)}
 </style>
+<style id="xz2full">
+/* 滿版小智陪讀頁（-xz1103）：整頁一起捲，輸入欄固定在分頁列上方，回答全寬，頂端摘要列可收合 */
+.chatwrap{height:auto!important;min-height:calc(100vh - 170px);padding-bottom:96px}
+.chatlog{flex:1 0 auto!important;overflow:visible!important}
+.chatinput{position:fixed!important;left:0;right:0;margin:0 auto;max-width:640px;bottom:calc(var(--tabbar-h, 62px) + env(safe-area-inset-bottom));z-index:25;padding:10px 16px 10px;box-shadow:0 -6px 14px rgba(0,0,0,.06)}
+.msg.ai{max-width:100%}
+.chatlog > *{scroll-margin-bottom:calc(var(--tabbar-h, 62px) + 110px);scroll-margin-top:70px}
+.audbar.xz2row{display:flex;gap:6px;align-items:flex-start;flex-wrap:nowrap;padding:0 0 8px;border-bottom:0}
+.audbar.xz2row .xz2cell{flex:1 1 auto;min-width:0}
+.audbar.xz2row .audfs{flex:0 0 auto;margin-top:2px}
+.chatwrap .xz2c{--xz2-fs:14px}
+.xz2s,#xz2pf{--xz2-acc:var(--accent);--xz2-fs:14px}
+body:has(.chatwrap) #gxuFab{display:none}
+</style>
 </head>
 <body>
 
@@ -591,10 +605,11 @@ else if(l==="zs"){q("bootText","落实321载入中…");q("bootDiagMsg","载入�
 <div id="prompter" hidden></div>
 
 <script src="aud321.js"></script>
+<script src="xz2.js?v=1.4.5-xz1103"></script>
 <script src="app.js"></script>
 <script src="coread.js?v=1.4.3"></script>
 <script>window.UPD321_PFX=["ls321-"];</script>
-<script src="upd321.js?v=1.4.4"></script>
+<script src="upd321.js?v=1.4.5-xz1103"></script>
 <script>UPD321.mountWhen("#themeswitch","end",".card");</script>
 <script id="gxuScript">/* ===== GXU 美圖工作室（獨立版，v1.3.202610201200）：不依賴本 App 的內部結構，自帶狀態、我的作品與入口 ===== */
 (function () {

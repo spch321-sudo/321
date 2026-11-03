@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.4";
+  var VERSION = "1.4.5-xz1103";
   window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
@@ -1951,34 +1951,33 @@ var UI_ZS = {
   function audData() { var A = window.AUD321; return A ? (A[state.lang] || A.zh) : null; }
   function audKey() { var d = audData(); var k = state.user.aud; return (d && d.keys.indexOf(k) >= 0) ? k : "adult"; }
   function alenKey() { var k = state.user.alen; return (k === "brief" || k === "full") ? k : "mid"; }
+  /* ===== XZ2（-xz1103）：小智最新功能共用套件——回答長度五段、讀者資料、慕道友信仰背景、設定頁區塊、滿版小智頁摘要列 ===== */
+  var xzCurCh = null;
+  XZ2.init({
+    app: "luoshi321", pfx: "ls321-", ownAud: true,
+    lang: function () { return state.lang; },
+    aud: { get: function () { return audKey(); }, set: function (k) { state.user.aud = k; saveUser(); } },
+    legacyLen: function () { return state.user.alen; },
+    ctxWord: "課文脈絡", ctxWordZs: "课文脉络", ctxWordEn: "the lesson context",
+    qsLabel: ["對象範例題", "对象范例题", "Examples for me"],
+    reAnswer: function (m) { var ok = reaskLast(xzCurCh); if (ok) uiToast(m); return ok; },
+    onAsk: function (q) { var ta = qs("#chatIn"); if (ta) { ta.value = q; sendChat(xzCurCh); } },
+    toast: function (m) { uiToast(m); },
+    readCtx: function () { try { var c = xzCurCh && D().chapters[xzCurCh]; return c ? [(state.lang === "en" ? "Currently reading: " : "目前讀到：") + c.numFull + " " + c.title] : []; } catch (e) { return []; } }
+  });
+  XZ2.watchScroll();
   var audOpen = false;
   function audExtra() {
-    var d = audData(); if (!d) return "";
+    /* 回答對象用本 App 的 AUD321；信仰背景、讀者資料、回答長度（五段）改由 XZ2 提供，只送一次 */
+    var d = audData(); if (!d) return XZ2.sysTail();
     var en = state.lang === "en", zs = state.lang === "zs";
     var s = (en ? "\n\n[Audience]" : (zs ? "\n\n【回答对象】" : "\n\n【回答對象】")) + d.aud[audKey()].sys;
-    var L = alenKey();
-    if (L !== "mid") {
-      s += (en ? "\n\n[Length]" : (zs ? "\n\n【回答长度】" : "\n\n【回答長度】")) + d.len[L] +
-        (en ? " (This length request overrides the earlier 150–250-word guideline; still keep the answer format above.)"
-            : (zs ? "（这一条长度要求优先于上面「约150-250字」的原则；仍然照上面的格式排版。）"
-                  : "（這一條長度要求優先於上面「約150-250字」的原則；仍然照上面的格式排版。）"));
-    }
-    return s;
+    return s + XZ2.sysTail();
   }
   function audBar() {
-    var d = audData(); if (!d) return "";
-    var k = audKey(), L = alenKey(), T = t();
-    var h = '<div class="audbar">' +
-      '<button type="button" class="audsel" id="audToggle">' + d.icon[k] + " " + esc(T.audFor + d.names[k]) + (audOpen ? " ▴" : " ▾") + '</button>' +
-      '<span class="alen"><span class="lb">' + esc(T.lenLabel) + '</span>' +
-      ["brief", "mid", "full"].map(function (x) { return '<button type="button" data-alen="' + x + '"' + (L === x ? ' class="on"' : "") + '>' + esc(d.lenNames[x]) + '</button>'; }).join("") +
-      '</span><button type="button" class="audfs" id="audFs" title="' + esc(T.fontSizeLabel) + '" aria-label="' + esc(T.fontSizeLabel) + '">A</button></div>';
-    if (audOpen) {
-      h += '<div class="audlist">' + d.keys.map(function (x) {
-        return '<button type="button" data-aud="' + x + '"' + (x === k ? ' class="on"' : "") + '>' + d.icon[x] + " " + esc(d.names[x]) + '</button>';
-      }).join("") + '</div><div class="audhint">' + esc(d.hints[k]) + '</div>';
-    }
-    return h;
+    var T = t();
+    return '<div class="audbar xz2row"><div class="xz2cell">' + XZ2.controlsHtml({ qs: true }) + '</div>' +
+      '<button type="button" class="audfs" id="audFs" title="' + esc(T.fontSizeLabel) + '" aria-label="' + esc(T.fontSizeLabel) + '">A</button></div>';
   }
   /* 換了長度：把最後一個問題用新長度重答一次（取代，不疊加） */
   function reaskLast(chId) {
@@ -2024,11 +2023,32 @@ var UI_ZS = {
   function renderCompanion(view, chId) {
     var d = D();
     var chId2 = chId || currentChapterHint();
+    xzCurCh = chId2;
     var curPartNo = (chId2 && unitOf(chId2)) ? unitOf(chId2).n : 1;
     if (!companionQsPart) companionQsPart = curPartNo || 1;
 
     var html = '<div class="chatwrap">';
     html += audBar();
+    html += '<button type="button" class="qs-toggle" id="companionQsToggle">' + esc(companionQsOpen ? t().companionQsHide : t().companionQsToggle) + '</button>';
+    html += '<div class="qs-panel" id="companionQsPanel" ' + (companionQsOpen ? "" : 'hidden') + '>';
+    var qsData = d.companionQs || [];
+    html += '<div class="qs-parts" id="qsParts">';
+    qsData.forEach(function (p) {
+      html += '<button type="button" class="qs-partchip' + (p.partNo === companionQsPart ? ' on' : '') + '" data-part="' + p.partNo + '">' + p.partNo + '</button>';
+    });
+    html += '</div>';
+    var curPart = qsData.find(function (p) { return p.partNo === companionQsPart; });
+    if (curPart) {
+      html += '<div class="qs-partlabel">' + esc(curPart.label) + '</div>';
+      html += '<div class="qs-hint">' + esc(t().companionQsHint) + '</div>';
+      html += '<div class="qs-list">';
+      curPart.qs.forEach(function (q, qi) {
+        html += '<button type="button" class="qs-chip" data-qidx="' + qi + '">' + esc(q) + '</button>';
+      });
+      html += '</div>';
+    }
+    html += '</div>';
+
     html += '<div class="chatlog" id="chatlog">';
     if (!chatSession.messages.length) {
       html += '<div class="msg ai">' + esc(t().companionIntro) + '</div>';
@@ -2059,26 +2079,6 @@ var UI_ZS = {
       html += '<div class="fuwrap"><span class="fulb">' + esc(t().fuLabel) + '</span>' + fuList.map(function (f, fi) {
         return '<button type="button" class="fuchip" data-fu="' + fi + '">' + f[0] + " " + esc(f[1]) + '</button>';
       }).join("") + '</div>';
-    }
-    html += '</div>';
-
-    html += '<button type="button" class="qs-toggle" id="companionQsToggle">' + esc(companionQsOpen ? t().companionQsHide : t().companionQsToggle) + '</button>';
-    html += '<div class="qs-panel" id="companionQsPanel" ' + (companionQsOpen ? "" : 'hidden') + '>';
-    var qsData = d.companionQs || [];
-    html += '<div class="qs-parts" id="qsParts">';
-    qsData.forEach(function (p) {
-      html += '<button type="button" class="qs-partchip' + (p.partNo === companionQsPart ? ' on' : '') + '" data-part="' + p.partNo + '">' + p.partNo + '</button>';
-    });
-    html += '</div>';
-    var curPart = qsData.find(function (p) { return p.partNo === companionQsPart; });
-    if (curPart) {
-      html += '<div class="qs-partlabel">' + esc(curPart.label) + '</div>';
-      html += '<div class="qs-hint">' + esc(t().companionQsHint) + '</div>';
-      html += '<div class="qs-list">';
-      curPart.qs.forEach(function (q, qi) {
-        html += '<button type="button" class="qs-chip" data-qidx="' + qi + '">' + esc(q) + '</button>';
-      });
-      html += '</div>';
     }
     html += '</div>';
 
@@ -2154,18 +2154,6 @@ var UI_ZS = {
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(chId2); }
     });
 
-    var audT = qs("#audToggle", view);
-    if (audT) audT.addEventListener("click", function () { audOpen = !audOpen; renderCompanion(view, chId); });
-    qsa("[data-aud]", view).forEach(function (b) { b.addEventListener("click", function () {
-      state.user.aud = b.getAttribute("data-aud"); saveUser(); audOpen = false;
-      uiToast(t().audFor + audData().names[audKey()]); renderCompanion(view, chId);
-    }); });
-    qsa("[data-alen]", view).forEach(function (b) { b.addEventListener("click", function () {
-      var L = b.getAttribute("data-alen"); if (L === alenKey()) return;
-      state.user.alen = L; saveUser();
-      var nm = audData().lenNames[L];
-      if (reaskLast(chId2)) uiToast(t().reaskMsg.replace("{n}", nm)); else { uiToast(t().lenLabel + "：" + nm); renderCompanion(view, chId); }
-    }); });
     var audF = qs("#audFs", view);
     if (audF) audF.addEventListener("click", function () { cycleFont(); uiToast(t().fontSizeLabel + " " + (state.font + 1) + "/" + FONT_CLASS.length); });
     qsa(".fuchip", view).forEach(function (b) { b.addEventListener("click", function () {
@@ -2235,6 +2223,7 @@ var UI_ZS = {
     var ta = qs("#chatIn");
     var text = (ta.value || "").trim();
     if (!text) return;
+    try { XZ2.collapse(); } catch (e) { }
     chatSession.messages.push({ role: "user", text: text, id: newMsgId() });
     ta.value = "";
     renderCompanion(qs("#view"), chId);
@@ -2256,7 +2245,7 @@ var UI_ZS = {
         .map(function (m) { return { role: m.role === "user" ? "user" : "assistant", content: m.text }; });
     while (hist.length && hist[0].role !== "user") hist.shift();
     var sysText = companionSystemPrompt(chId);
-    function mkPayload(msgs) { return { model: "claude-sonnet-4-6", max_tokens: alenKey() === "full" ? 2400 : 1600, system: sysText, messages: msgs }; }
+    function mkPayload(msgs) { return { model: "claude-sonnet-4-6", max_tokens: XZ2.maxTokens(), system: sysText, messages: msgs }; }
     var payload = mkPayload(hist);
 
     // Look up the "…" placeholder by id (not array index) when the reply lands, since the
@@ -2651,6 +2640,7 @@ var UI_ZS = {
     });
     html += '</div>';
 
+    html += '<div class="section-title">' + esc(state.lang === "en" ? "Xiaozhi settings" : state.lang === "zs" ? "小智设置" : "小智設定") + '</div><div class="card">' + XZ2.settingsHtml() + '</div>';
     html += '<div class="section-title">' + esc(t().meSettings) + '</div><div class="card">';
     html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;"><span>' + L3("外觀", "Appearance") + '</span><div class="langswitch" id="themeswitch"><button data-theme="light">' + esc(t().themeLight) + '</button><button data-theme="dark">' + esc(t().themeDark) + '</button><button data-theme="auto">' + esc(t().themeAuto) + '</button></div></div>';
     html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);"><span>' + esc(t().meFontSize) + '</span><div class="langswitch" id="fontswitch"><button data-font="0">' + esc(t().fontStandard) + '</button><button data-font="1">' + esc(t().fontLarge) + '</button><button data-font="2">' + esc(t().fontXLarge) + '</button><button data-font="3">' + esc(t().fontXXLarge) + '</button></div></div>';
