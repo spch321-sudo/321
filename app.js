@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.5-xz1103";
+  var VERSION = "1.4.5-xz1103-xzm1103";
   window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
@@ -1947,6 +1947,16 @@ var UI_ZS = {
   // 陪讀：小智．落實教練
   // ---------------------------------------------------------------
   var chatSession = { messages: [] };
+  /* xzm.js（小智回答逐句跟讀／畫線）的小掛鉤：只暴露聊天物件與「一項一句」朗讀入口，不改任何既有行為 */
+  window.LS321.xz = {
+    chat: function () { return chatSession; }, spk: spk,
+    speak: function (key, texts, title) { speakToggle(key, function () { spkTalk = true; return texts.map(function (s) { return ttsPronounceFix(s); }); }, title, function () { return []; }); },
+    stop: function () { spkStopAll(); },
+    expand: function (mi) {
+      var bubble = qs('.msg.ai[data-mi="' + mi + '"]'), body = bubble ? qs(".msg-body", bubble) : null, m = chatSession.messages[mi];
+      if (body && body.classList.contains("clamped")) { body.classList.remove("clamped"); if (m) m.collapsed = false; var cb = qs(".msg-collapse", bubble); if (cb && !cb.hidden) cb.textContent = t().msgCollapse; }
+    }
+  };
   /* ── 321互動聖經：回答對象（十種）＋回答長度（2026-10-21 移植） ── */
   function audData() { var A = window.AUD321; return A ? (A[state.lang] || A.zh) : null; }
   function audKey() { var d = audData(); var k = state.user.aud; return (d && d.keys.indexOf(k) >= 0) ? k : "adult"; }
