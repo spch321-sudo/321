@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.5-xz1103-xzm1103";
+  var VERSION = "1.4.5-xz1103-xzm1103-rf1105";
   window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
@@ -690,6 +690,40 @@ var UI_ZS = {
     });
     return spkChunks(ttsPronounceFix(parts.join(" ")));
   }
+  /* ── v2.60 移植（-rf1105）：朗讀速度三檔、雲端失敗回復、看門狗、上一段下一段、睡前定時 ── */
+  var WD_RE = /^(請查考原文字義|请查考原文字义|Please explain the original-language meaning)/;
+  var ttsDownUntil = 0;
+  function ttsRatePct() { var r = state.user.ttsRate; return r === "slow" ? "-15%" : (r === "fast" ? "+15%" : "+0%"); }
+  function ttsRateNative() { var r = state.user.ttsRate; return r === "slow" ? 0.85 : (r === "fast" ? 1.15 : 1); }
+  var ttsWd = null;
+  function ttsWdClear() { if (ttsWd) { clearTimeout(ttsWd); ttsWd = null; } }
+  function ttsWdArm(tok, i, ms, fn) { ttsWdClear(); ttsWd = setTimeout(function () { ttsWd = null; if (tok === spk.token && spk.active && !spk.paused && spk.idx === i) fn(); }, ms); }
+  function spkJump(d) {
+    if (!spk.active || !spk.queue.length) return false;
+    var to = Math.max(0, Math.min(spk.queue.length - 1, spk.idx + d));
+    ttsWdClear(); spk.token++; var tk = spk.token; spk.idx = to; spk.paused = false;
+    try { var au = spkGetAudio(); au.onended = null; au.onerror = null; au.ontimeupdate = null; au.pause(); } catch (e) {}
+    try { window.speechSynthesis && window.speechSynthesis.cancel(); } catch (e) {}
+    raReset();
+    if (spk.mode === "native") spkPlayNativeQueue(tk); else { spk.loading = true; updateSpeakButtons(); spkAdvanceAzure(tk); }
+    return true;
+  }
+  var SLEEP_MIN = [0, 15, 30, 60], sleepMode = 0, sleepT = null;
+  function sleepClear() { if (sleepT) { clearTimeout(sleepT); sleepT = null; } sleepMode = 0; }
+  function sleepFire() {
+    sleepT = null; var au = spk.audio, v = 1;
+    var tm = setInterval(function () {
+      v -= 0.2; try { if (au && v > 0) au.volume = Math.max(0, v); } catch (e) {}
+      if (v <= 0.001) { clearInterval(tm); spkStopAll(); try { if (au) au.volume = 1; } catch (e) {} }
+    }, 1000);
+  }
+  function sleepCycle() {
+    if (sleepT) { clearTimeout(sleepT); sleepT = null; }
+    sleepMode = (sleepMode + 1) % SLEEP_MIN.length;
+    if (sleepMode) sleepT = setTimeout(sleepFire, SLEEP_MIN[sleepMode] * 60000);
+    uiToast(sleepMode ? L3(SLEEP_MIN[sleepMode] + " 分鐘後停止朗讀", "Will stop in " + SLEEP_MIN[sleepMode] + " min") : L3("已取消睡前定時", "Sleep timer off"));
+    miniPlayerUpdate();
+  }
   function ttsVoiceName() {
     var opts = TTS_VOICE_OPTIONS[state.lang] || TTS_VOICE_OPTIONS.zh;
     var chosenId = (state.user.ttsVoice && state.user.ttsVoice[state.lang]) || TTS_VOICE_DEFAULT[state.lang] || opts[0].id;
@@ -752,25 +786,31 @@ var UI_ZS = {
   // 請求到語音伺服器（不等結果、不影響任何畫面或播放），提早把冷啟動的延遲吃掉，讓使用者
   // 真正點下🔊朗讀的時候，Worker多半已經醒了。
   var TTS_RETRY_DELAYS_MS = [800, 1600];
-  function yunFetchOnce(voice, rate, piece) {
+  function yunFetchOnce(voice, rate, piece, ms) {
+    var ctrl = (typeof AbortController !== "undefined" && ms) ? new AbortController() : null;
+    var tm = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms) : null;
     return fetch(TTS_ENDPOINT, {
       method: "POST",
+      signal: ctrl ? ctrl.signal : undefined,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ voice: voice, rate: rate, sil: spkTalk ? TTS_SIL_TALK[0] : TTS_SIL_SENTENCE, silc: spkTalk ? TTS_SIL_TALK[1] : TTS_SIL_COMMA, sile: spkTalk ? TTS_SIL_TALK[2] : TTS_SIL_ENUM, text: piece }),
     }).then(function (res) {
+      if (tm) clearTimeout(tm);
       if (!res.ok) throw new Error("TTS HTTP " + res.status);
       return res;
-    });
+    }, function (e) { if (tm) clearTimeout(tm); throw e; });
   }
-  function yunFetchWithRetry(voice, rate, piece) {
+  function yunFetchWithRetry(voice, rate, piece, quick) {
     function attempt(delaysLeft, lastErr) {
-      if (!delaysLeft.length) return yunFetchOnce(voice, rate, piece); // final try — let its own rejection propagate
-      return yunFetchOnce(voice, rate, piece).catch(function (err) {
+      if (!delaysLeft.length) return yunFetchOnce(voice, rate, piece, 15000); // final try — let its own rejection propagate
+      return yunFetchOnce(voice, rate, piece, 15000).catch(function (err) {
         return new Promise(function (resolve) { setTimeout(resolve, delaysLeft[0]); })
           .then(function () { return attempt(delaysLeft.slice(1), err); });
       });
     }
-    return attempt(TTS_RETRY_DELAYS_MS.slice(), null);
+    // 快速模式（第一段或雲端剛失敗過）：只試一次、6 秒逾時；任何失敗都暫停雲端 20 秒，直接用裝置語音
+    var pr = quick ? yunFetchOnce(voice, rate, piece, 6000) : attempt(TTS_RETRY_DELAYS_MS.slice(), null);
+    return pr.catch(function (e) { ttsDownUntil = Date.now() + 20000; throw e; });
   }
   // Fire-and-forget "warm up" ping — sent once as soon as the app boots, well before the user
   // ever taps 🔊, so a slow first connection to the Worker (see comment above) has already
@@ -787,8 +827,8 @@ var UI_ZS = {
       yunFetchOnce(voice, "+0%", "。").catch(function () {});
     } catch (e) {}
   }
-  function yunFetchBuffer(piece) {
-    var voice = ttsVoiceName(), rate = "+0%";
+  function yunFetchBuffer(piece, quick) {
+    var voice = ttsVoiceName(), rate = ttsRatePct();
     var key = ttsCacheKeyFor(voice, rate + (spkTalk ? "|talk" : ""), piece);
     if (TTS_INFLIGHT[key]) return TTS_INFLIGHT[key];
     var canCache = ("caches" in window) && ("Request" in window);
@@ -798,7 +838,9 @@ var UI_ZS = {
       var matchP = (cache && req) ? cache.match(req) : Promise.resolve(null);
       return matchP.then(function (cached) {
         if (cached) return cached.arrayBuffer();
-        return yunFetchWithRetry(voice, rate, piece).then(function (res) {
+        if (Date.now() < ttsDownUntil) return Promise.reject(new Error("cloud paused"));
+        return yunFetchWithRetry(voice, rate, piece, quick).then(function (res) {
+          ttsDownUntil = 0;
           var resForCache = (cache && req) ? res.clone() : null;
           return res.arrayBuffer().then(function (buf) {
             // Wait for the cache write to actually land before resolving — otherwise an
@@ -825,7 +867,7 @@ var UI_ZS = {
       var i = spk.idx + d;
       if (i >= spk.queue.length) break;
       (function (piece) {
-        yunFetchBuffer(piece).catch(function () {});
+        yunFetchBuffer(piece, !!spk.failed).catch(function () {});
       })(spk.queue[i]);
     }
     void myToken; // kept for symmetry/future use — prefetch itself is token-agnostic (its results just sit in cache)
@@ -847,18 +889,26 @@ var UI_ZS = {
     var piece = spk.queue[spk.idx];
     spk.loading = first;
     if (first) updateSpeakButtons();
-    yunFetchBuffer(piece).then(function (buf) {
+    yunFetchBuffer(piece, first || !!spk.failed).then(function (buf) {
       if (myToken !== spk.token) return;
+      spk.failed = false;
       spk.loading = false;
       ttsPrefetchAhead(myToken);
       var url;
       try { url = URL.createObjectURL(new Blob([buf], { type: "audio/mpeg" })); } catch (e) { spkStopAll(); return; }
       var a = spkGetAudio();
       var oldSrc = a.src;
-      a.onended = null; a.onerror = null;
+      a.onended = null; a.onerror = null; a.ontimeupdate = null;
       a.src = url;
       if (oldSrc) { try { URL.revokeObjectURL(oldSrc); } catch (e) {} }
-      a.onended = function () { if (myToken === spk.token) { spk.idx++; spkAdvanceAzure(myToken); } };
+      var wi = spk.idx;
+      a.ontimeupdate = function () {
+        if (myToken !== spk.token || spk.idx !== wi) return;
+        var dd = a.duration;
+        if (dd && isFinite(dd) && dd > 0) ttsWdArm(myToken, wi, Math.max(3000, (dd - a.currentTime) * 1000 + 5000), function () { spk.idx++; spkAdvanceAzure(myToken); });
+      };
+      ttsWdArm(myToken, wi, Math.min(120000, Math.max(15000, piece.length * 480 + 10000)), function () { spk.idx++; spkAdvanceAzure(myToken); });
+      a.onended = function () { ttsWdClear(); a.ontimeupdate = null; if (myToken === spk.token) { spk.idx++; spkAdvanceAzure(myToken); } };
       a.onerror = function () {
         if (myToken !== spk.token) return;
         if (first) { spk.mode = "native"; spkPlayNativeQueue(myToken); }
@@ -878,6 +928,7 @@ var UI_ZS = {
       updateSpeakButtons();
     }).catch(function () {
       if (myToken !== spk.token) return;
+      spk.failed = true;
       spk.loading = false;
       if (first) { spk.mode = "native"; spkPlayNativeQueue(myToken); }
       else { spk.idx++; spkAdvanceAzure(myToken); } // network hiccup mid-reading — skip this one, don't hard-stop
@@ -891,6 +942,7 @@ var UI_ZS = {
       navigator.mediaSession.setActionHandler("play", function () { try { spkGetAudio().play(); } catch (e) {} });
       navigator.mediaSession.setActionHandler("pause", function () { try { spkGetAudio().pause(); } catch (e) {} });
       navigator.mediaSession.setActionHandler("stop", function () { spkStopAll(); });
+      try { navigator.mediaSession.setActionHandler("previoustrack", function () { spkJump(-1); }); navigator.mediaSession.setActionHandler("nexttrack", function () { spkJump(1); }); } catch (e2) {}
     } catch (e) {}
   }
   // Every 🔊 button in the currently-rendered view (the chapter toolbar's, or one per
@@ -902,10 +954,11 @@ var UI_ZS = {
     if (!spk.active) { if (bar) bar.remove(); return; }
     if (!bar) {
       bar = document.createElement("div"); bar.id = "miniPlayer";
-      bar.innerHTML = '<button type="button" class="mp-t" id="mpGo"></button><button type="button" class="mp-b" id="mpPP"></button><button type="button" class="mp-b" id="mpStop" aria-label="stop">■</button>';
+      bar.innerHTML = '<button type="button" class="mp-t" id="mpGo"></button><button type="button" class="mp-b" id="mpPP"></button><button type="button" class="mp-b" id="mpSleep" aria-label="sleep timer">⏲</button><button type="button" class="mp-b" id="mpStop" aria-label="stop">■</button>';
       document.body.appendChild(bar);
       qs("#mpPP").addEventListener("click", function () { if (spk.curKey) speakToggle(spk.curKey, function () { return []; }, spk.title); });
       qs("#mpStop").addEventListener("click", function () { spkStopAll(); });
+      qs("#mpSleep").addEventListener("click", function () { sleepCycle(); });
       qs("#mpGo").addEventListener("click", function () {
         var k = spk.curKey || "";
         if (k.indexOf("ch:") === 0) navigate("#/course/" + k.slice(3)); else if (k.indexOf("msg:") === 0) navigate("#/companion");
@@ -913,6 +966,7 @@ var UI_ZS = {
     }
     var n = spk.queue.length, i = Math.min(spk.idx + 1, n);
     qs("#mpGo").innerHTML = '<span class="mp-ic">🎧</span><span class="mp-tt">' + esc(spk.title || t().brand) + '</span><span class="mp-n">' + (n ? i + "/" + n : "") + '</span>';
+    var slb = qs("#mpSleep"); if (slb) { slb.textContent = "⏲" + (sleepMode ? SLEEP_MIN[sleepMode] : ""); slb.classList.toggle("on", sleepMode > 0); }
     qs("#mpPP").textContent = spk.loading ? "⏳" : (spk.paused ? "▶" : "⏸");
   }
   function updateSpeakButtons() {
@@ -935,7 +989,7 @@ var UI_ZS = {
     });
   }
   function spkStopAll() {
-    spk.token++;
+    spk.token++; ttsWdClear(); sleepClear();
     spk.active = false; spk.paused = false; spk.loading = false; spk.mode = ""; spk.queue = []; spk.queueEls = []; spk.idx = 0; spk.curKey = null; spk.title = "";
     try {
       if (spk.audio) {
@@ -956,8 +1010,11 @@ var UI_ZS = {
     if (!spk.supported) { spkStopAll(); uiToast(t().ttsUnsupported); return; }
     var utter = new SpeechSynthesisUtterance(spk.queue[spk.idx]);
     utter.lang = state.lang === "en" ? "en-US" : (state.lang === "zs" ? "zh-CN" : "zh-TW");
-    utter.onend = function () { if (myToken === spk.token && !spk.paused) { spk.idx++; spkPlayNativeQueue(myToken); } };
-    utter.onerror = function () { if (myToken === spk.token) spkStopAll(); };
+    utter.rate = ttsRateNative();
+    var ni = spk.idx;
+    utter.onend = function () { ttsWdClear(); if (myToken === spk.token && !spk.paused) { spk.idx++; spkPlayNativeQueue(myToken); } };
+    utter.onerror = function () { ttsWdClear(); if (myToken === spk.token) spkStopAll(); };
+    ttsWdArm(myToken, ni, Math.min(120000, Math.max(15000, spk.queue[ni].length * 480 / (utter.rate || 1) + 10000)), function () { try { window.speechSynthesis.cancel(); } catch (e) {} spk.idx++; spkPlayNativeQueue(myToken); });
     spkOnItemStart(spk.idx); // read-along: highlight + auto-scroll, same as the Azure-voice path
     try { window.speechSynthesis.speak(utter); } catch (e) { spkStopAll(); }
   }
@@ -1124,6 +1181,7 @@ var UI_ZS = {
       remind: { on: false, hour: 7 },
       theme: "auto",
       ttsVoice: { zh: "yunjhe", zs: "yunfan", en: "andrew" },
+      ttsRate: "normal",   // 朗讀速度 slow｜normal｜fast
       bgRead: true,        // 背景朗讀：換頁、鎖定螢幕時繼續唸
       aud: "adult",        // 小智回答對象（十種）
       alen: "mid",         // 小智回答長度 brief｜mid｜full
@@ -2235,6 +2293,7 @@ var UI_ZS = {
     if (!text) return;
     try { XZ2.collapse(); } catch (e) { }
     chatSession.messages.push({ role: "user", text: text, id: newMsgId() });
+    try { if (window.XZ2 && XZ2.crisisHit(text)) { chatSession.messages.push({ role: "ai", text: XZ2.crisisCard(), id: newMsgId(), crisis: true }); } } catch (e) { }
     ta.value = "";
     renderCompanion(qs("#view"), chId);
     var log = qs("#chatlog"); if (log) (function (l) { if (l) setTimeout(function () { try { l.scrollIntoView({ block: "end" }); } catch (e) { } }, 30); })(log.lastElementChild);
@@ -2250,11 +2309,11 @@ var UI_ZS = {
     renderCompanion(qs("#view"), chId);
 
     var hist = chatSession.messages
-        .filter(function (m) { return m.id !== thinkingId && !m.pending; })
+        .filter(function (m) { return m.id !== thinkingId && !m.pending && !m.crisis; })
         .slice(-12)
         .map(function (m) { return { role: m.role === "user" ? "user" : "assistant", content: m.text }; });
     while (hist.length && hist[0].role !== "user") hist.shift();
-    var sysText = companionSystemPrompt(chId);
+    var sysText = companionSystemPrompt(chId) + (WD_RE.test(text) ? XZ2.wordSys() : "");
     function mkPayload(msgs) { return { model: "claude-sonnet-4-6", max_tokens: XZ2.maxTokens(), system: sysText, messages: msgs }; }
     var payload = mkPayload(hist);
 
@@ -2440,6 +2499,65 @@ var UI_ZS = {
       var m = qs(".hlsheet-mask");
       if (m) m.remove();
     }
+    /* 原文字義（-rf1105）：只在含經文出處或引用經文的句子上出現；選字面板 → 帶進小智陪讀 */
+    var WD_REF = /([\u4e00-\u9fff]{1,6}\s*\d+\s*[:：]\s*\d+(?:\s*[–\-—~～、至]\s*\d+)?)/;
+    var WD_REF_EN = /((?:[1-3]\s)?[A-Z][a-z]+\.?\s+\d+:\d+(?:[–-]\d+)?)/;
+    var WD_TRIM = /^[\s，。、；：！？「」『』（）〔〕《》,.;:!?"“”‘’()\[\]]+|[\s，。、；：！？「」『』（）〔〕《》,.;:!?"“”‘’()\[\]]+$/g;
+    function wordOk(x) {
+      x = String(x || "");
+      if (/[「“][^」”]{6,}[」”]/.test(x)) return true;
+      if (state.lang === "en") return WD_REF_EN.test(x) && x.replace(WD_REF_EN, "").replace(/[^A-Za-z]/g, "").length >= 20;
+      return WD_REF.test(x) && x.replace(WD_REF, "").replace(/[^\u4e00-\u9fff]/g, "").length >= 10;
+    }
+    function wdTokens(x) {
+      if (/[\u3400-\u9fff]/.test(x)) return Array.from(x).map(function (c) { return { t: c, w: /[\s，。、；：！？「」『』（）〔〕《》,.;:!?"“”‘’()\[\]]/.test(c) }; });
+      return x.split(/(\s+)/).filter(function (z) { return z !== ""; }).map(function (z) { return { t: z, w: /^\s+$/.test(z) }; });
+    }
+    function openWordSheet(verse, go) {
+      verse = String(verse || "").replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+      var en = state.lang === "en", mr = (en ? WD_REF_EN : WD_REF).exec(verse), ref = mr ? mr[1].replace(/\s+/g, en ? " " : "") : "";
+      var toks = wdTokens(verse), a = -1, b = -1;
+      if (!document.getElementById("wdCss")) {
+        var st = document.createElement("style"); st.id = "wdCss";
+        st.textContent = ".wd-verse{font-size:21px;line-height:2.1;padding:10px 12px;background:var(--bg-soft,#eef0f5);border-radius:12px;margin:8px 0;word-break:break-word}.wd-verse .wdc{cursor:pointer;border-radius:5px;padding:2px 0;margin:0 .5px}.wd-verse .wdc.on{background:#f4e6b8;box-shadow:0 0 0 1.5px #2C5A9C;color:#1a2233}.wd-sel{min-height:22px;font-weight:700;margin:2px 0 10px}.wd-acts{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.wd-acts .btn{flex:1 1 auto;white-space:nowrap}";
+        document.head.appendChild(st);
+      }
+      var mask = document.createElement("div"); mask.className = "hlsheet-mask wd-mask";
+      mask.innerHTML = '<div class="hlsheet-card" role="dialog"><div class="hlsheet-grip"></div>' +
+        '<div class="hlsheet-title">🔍 ' + esc(L3("原文字義", "Original-language meaning")) + (ref ? '　<span class="muted" style="font-weight:400">' + esc(ref) + '</span>' : '') + '</div>' +
+        '<div class="hlsheet-rhint">' + esc(L3("點一個字開始，再點另一個字就選到那裡；也可以直接查整句。", "Tap a word to start, tap another to extend the selection — or look up the whole sentence.")) + '</div>' +
+        '<div class="wd-verse">' + toks.map(function (x, i) { return x.w ? esc(x.t) : '<span class="wdc" data-i="' + i + '">' + esc(x.t) + '</span>'; }).join("") + '</div>' +
+        '<div class="wd-sel" id="wdSel"></div>' +
+        '<div class="wd-acts"><button type="button" class="btn primary" data-wd="sel" disabled>' + esc(L3("查選取的字詞", "Look up selection")) + '</button><button type="button" class="btn" data-wd="sent">' + esc(L3("查這一句", "This sentence")) + '</button><button type="button" class="btn" data-wd="close">' + esc(L3("關閉", "Close")) + '</button></div>' +
+        '<div class="hlsheet-rhint">' + esc(L3("小智會說明原文字義並帶到應用；原文字義請再對照可靠的原文工具書。", "Xiaozhi explains the original wording and applies it; please verify against a reliable lexicon.")) + '</div></div>';
+      document.body.appendChild(mask);
+      function selText() { if (a < 0) return ""; var lo = Math.min(a, b), hi = Math.max(a, b); return toks.slice(lo, hi + 1).map(function (x) { return x.t; }).join("").replace(WD_TRIM, ""); }
+      function paint() {
+        var lo = a < 0 ? 1e9 : Math.min(a, b), hi = a < 0 ? -1 : Math.max(a, b);
+        qsa(".wdc", mask).forEach(function (c) { var i = +c.getAttribute("data-i"); c.classList.toggle("on", i >= lo && i <= hi); });
+        var tx = selText(); mask.querySelector("#wdSel").textContent = tx ? "「" + tx + "」" : L3("尚未選取", "Nothing selected");
+        mask.querySelector('[data-wd="sel"]').disabled = !tx;
+      }
+      paint();
+      function ask(kind, target) {
+        if (mask.parentNode) mask.parentNode.removeChild(mask);
+        var kn = { sel: L3("字詞", "word/phrase"), sent: L3("整句", "sentence") }[kind];
+        var q = en
+          ? "Please explain the original-language meaning and help me apply it. Passage: " + (ref ? ref + " " : "") + "\"" + verse + "\". I want to study (" + kn + "): \"" + target + "\"."
+          : L3("請查考原文字義並帶我應用。經文：" + (ref ? ref + " " : "") + "「" + verse + "」。我要查的是（" + kn + "）：「" + target + "」。", "");
+        go(q);
+      }
+      mask.addEventListener("click", function (e) {
+        var tg = e.target;
+        if (tg === mask) { mask.parentNode.removeChild(mask); return; }
+        var c = tg.closest && tg.closest(".wdc");
+        if (c) { var i = +c.getAttribute("data-i"); if (a < 0 || a !== b) { a = b = i; } else { b = i; } paint(); return; }
+        var w = tg.getAttribute && tg.getAttribute("data-wd"); if (!w) return;
+        if (w === "close") mask.parentNode.removeChild(mask);
+        else if (w === "sel") { var s = selText(); if (s) ask("sel", s); }
+        else if (w === "sent") ask("sent", verse);
+      });
+    }
     function openHlSheet(span, sec, pidx, idx) {
       var h = findHighlight(sec, pidx, idx);
       if (!h || !span) return;
@@ -2473,6 +2591,7 @@ var UI_ZS = {
         '<button type="button" data-act="from" class="btn">▶ ' + esc(L3("從這裡朗讀", "Read from here")) + '</button>' +
         '<button type="button" data-act="copy" class="btn">⧉ ' + esc(L3("複製", "Copy")) + '</button>' +
         '<button type="button" data-act="share" class="btn">↗ ' + esc(L3("分享", "Share")) + '</button>' +
+        (wordOk(runText(runOf(span))) ? '<button type="button" data-act="word" class="btn">🔍 ' + esc(L3("原文字義", "Word study")) + '</button>' : '') +
         '<button type="button" data-act="remove" class="btn">' + esc(L3("取消畫線", "Remove highlight")) + '</button>' +
         '<button type="button" data-act="close" class="btn">' + esc(L3("關閉", "Close")) + '</button>' +
         '</div></div>';
@@ -2555,6 +2674,11 @@ var UI_ZS = {
         var tx = hlOutText();
         if (navigator.share) navigator.share({ text: tx }).catch(function (e) { if (!e || e.name !== "AbortError") copyText(tx, null); });
         else { copyText(tx, null); uiToast(t().copied); }
+      });
+      var wdBtn = mask.querySelector('[data-act="word"]');
+      if (wdBtn) wdBtn.addEventListener("click", function () {
+        keepNote(); var wtx = runText(runOf(span)); closeHlSheet(); renderHlNote(p, sec, pidx, idx);
+        openWordSheet(wtx, function (q) { pendingAsk = q; pendingAskAutoSend = true; navigate("#/companion/" + chId); });
       });
       mask.querySelector('[data-act="close"]').addEventListener("click", function () {
         keepNote(); closeHlSheet(); renderHlNote(p, sec, pidx, idx);
@@ -2657,6 +2781,7 @@ var UI_ZS = {
     var voiceOpts = TTS_VOICE_OPTIONS[state.lang] || TTS_VOICE_OPTIONS.zh;
     var curVoiceId = (state.user.ttsVoice && state.user.ttsVoice[state.lang]) || TTS_VOICE_DEFAULT[state.lang];
     html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);"><span>' + esc(t().meVoice) + '</span><div class="langswitch" id="voiceswitch">' + voiceOpts.map(function (o) { return '<button data-voice="' + esc(o.id) + '">' + esc(o.label) + '</button>'; }).join("") + '</div></div>';
+    html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);"><span>' + L3("朗讀速度", "Reading speed") + '</span><div class="langswitch" id="rateswitch"><button data-rate="slow">' + L3("慢", "Slow") + '</button><button data-rate="normal">' + L3("標準", "Normal") + '</button><button data-rate="fast">' + L3("快", "Fast") + '</button></div></div>';
     html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);"><span>🎧 ' + L3("背景朗讀", "Background reading") + '<br><span class="muted" style="font-size:11.5px">' + L3("換到別頁、鎖定螢幕時繼續唸", "Keeps reading when you switch pages or lock the screen") + '</span></span><div class="langswitch" id="bgswitch"><button data-bg="1">' + L3("開", "On") + '</button><button data-bg="0">' + L3("關", "Off") + '</button></div></div>';
     html += '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border);"><span>' + L3("資料備份", "Backup") + '</span><div style="display:flex;gap:6px"><button class="btn" id="exportData" style="padding:6px 10px;font-size:12.5px">' + L3("匯出", "Export") + '</button><button class="btn" id="importData" style="padding:6px 10px;font-size:12.5px">' + L3("匯入", "Import") + '</button><input type="file" id="importFile" accept="application/json" hidden></div></div>';
     html += '<p class="muted" style="margin:8px 0 0;font-size:11.5px">' + esc(t().brand) + ' v' + VERSION + L3(' · 資料只存在這台裝置，換手機前請先匯出備份。', ' · Your data stays on this device only. Export a backup before changing phones.') + '</p></div>';
@@ -2666,6 +2791,7 @@ var UI_ZS = {
     qsa("#themeswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-theme") === state.user.theme); b.addEventListener("click", function () { state.user.theme = b.getAttribute("data-theme"); saveUser(); applyTheme(); renderMe(view); }); });
     qsa("#fontswitch button", view).forEach(function (b) { b.classList.toggle("active", parseInt(b.getAttribute("data-font"), 10) === state.font); b.addEventListener("click", function () { setFont(parseInt(b.getAttribute("data-font"), 10)); renderMe(view); }); });
     qsa("#voiceswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-voice") === curVoiceId); b.addEventListener("click", function () { setTtsVoice(state.lang, b.getAttribute("data-voice")); renderMe(view); }); });
+    qsa("#rateswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-rate") === (state.user.ttsRate || "normal")); b.addEventListener("click", function () { state.user.ttsRate = b.getAttribute("data-rate"); saveUser(); if (spk.active) spkStopAll(); renderMe(view); }); });
     qsa(".favdel", view).forEach(function (b) { b.addEventListener("click", function () { var id = b.getAttribute("data-favid"); state.user.favorites = state.user.favorites.filter(function (f) { return f.msgId !== id; }); saveUser(); renderMe(view); }); });
     qs("#exportData", view).addEventListener("click", function () {
       try {
