@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <script>(function(){try{var q=location.search,m=q.match(/[?&]join=([A-Za-z0-9]{6})/);if(m){sessionStorage.setItem('cr_j',JSON.stringify({j:m[1],s:/[?&]screen=1/.test(q)?1:0,t:Date.now()}));}else{var o=JSON.parse(sessionStorage.getItem('cr_j')||'null');if(o&&Date.now()-o.t<20000){history.replaceState(null,'',location.pathname+'?join='+o.j+(o.s?'&screen=1':'')+location.hash);}}if(/[?&]screen=1/.test(location.search))window.CR_SCREEN=true;}catch(e){}})();</script>
 <script>/* 三語：在其他程式載入前先定好頁面語言（美圖工作室、聚會卡都看它） */
-(function(){try{var l=localStorage.getItem("ls321_lang");var h=document.documentElement;
+/* ?lang321=：空中團契／小智問答帶入語言（zh 繁、zs 简、en；其他語言用英文） */
+(function(){try{var m=location.search.match(/[?&]lang321=([A-Za-z]+)/);if(!m)return;var c=m[1].toLowerCase();
+var v={zh:"zh",zs:"zs",en:"en",ko:"en",ja:"en",id:"en",ceb:"en"}[c];if(!v)return;
+try{localStorage.setItem("ls321_lang",v);}catch(e){}
+try{var q=location.search.replace(/([?&])lang321=[^&]*(&|$)/,function(a,b,d){return d?b:"";}).replace(/[?&]$/,"");history.replaceState(history.state,"",location.pathname+q+location.hash);}catch(e){}
+}catch(e){}})();</script>
+<script>(function(){try{var l=localStorage.getItem("ls321_lang");var h=document.documentElement;
 if(l==="en"){h.setAttribute("lang","en");h.setAttribute("data-lang","en");document.title="Living Out 321";}
 else if(l==="zs"){h.setAttribute("lang","zh-Hans");h.setAttribute("data-lang","zs");}
 else{h.setAttribute("data-lang","zh");}}catch(e){}})();</script>
@@ -605,14 +611,14 @@ else if(l==="zs"){q("bootText","落实321载入中…");q("bootDiagMsg","载入�
 <div id="prompter" hidden></div>
 
 <script src="aud321.js"></script>
-<script src="xz2.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109"></script>
+<script src="xz2.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111"></script>
 <script src="app.js"></script>
 <script src="coread.js?v=1.4.3"></script>
 <script>window.UPD321_PFX=["ls321-"];</script>
-<script src="upd321.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109"></script>
+<script src="upd321.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111"></script>
 <script>UPD321.mountWhen("#themeswitch","end",".card");</script>
 <script src="xzm.js?v=xzm1103"></script>
-<script src="cpar.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109"></script>
+<script src="cpar.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111"></script>
 <script>try{XZM.install(XZM.preset.mini({host:'ls',slug:'321',appZh:'落實321',appEn:'Living Out 321'}));}catch(e){}</script>
 <script id="gxuScript">/* ===== GXU 美圖工作室（獨立版，v1.3.202610201200）：不依賴本 App 的內部結構，自帶狀態、我的作品與入口 ===== */
 (function () {
