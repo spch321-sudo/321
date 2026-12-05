@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111";
+  var VERSION = "1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205";
   window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
@@ -2059,6 +2059,31 @@ var UI_ZS = {
     ta.value = q; sendChat(chId); return true;
   }
   var XIAOZHI_ENDPOINT = "https://xiaozhi-proxy.spch321.workers.dev";
+  /* ---------- 小智回答：逐字顯示（串流，-st1205）：Worker 回 text/event-stream 就邊收邊畫；回 JSON 就照舊一次顯示 ---------- */
+  var XZ_STREAM_OK = typeof ReadableStream === "function" && typeof TextDecoder === "function" && typeof Response !== "undefined" && "body" in Response.prototype && !!window.AbortController;
+  function readSSE(res, onDelta, idleMs, ac) {
+    var rd = res.body.getReader(), dec = new TextDecoder("utf-8"), buf = "", out = "", stop = "", err = "", cut = false, idle = 0;
+    function arm() { clearTimeout(idle); idle = setTimeout(function () { try { ac.abort(); } catch (e) { } }, idleMs); }
+    function eat(blk) {
+      blk.split(/\r?\n/).forEach(function (line) {
+        if (line.indexOf("data:") !== 0) return;
+        var j; try { j = JSON.parse(line.slice(5).trim()); } catch (e) { return; } if (!j) return;
+        if (j.type === "content_block_delta" && j.delta && j.delta.type === "text_delta" && j.delta.text) { out += j.delta.text; if (onDelta) onDelta(out); }
+        else if (j.type === "message_delta" && j.delta && j.delta.stop_reason) stop = j.delta.stop_reason;
+        else if (j.type === "error") err = (j.error && j.error.message) || "stream error";
+      });
+    }
+    arm();
+    function pump() {
+      return rd.read().then(function (x) {
+        if (x.done) return; arm(); buf += dec.decode(x.value, { stream: true });
+        var k; while ((k = buf.search(/\r?\n\r?\n/)) >= 0) { var blk = buf.slice(0, k); buf = buf.slice(k).replace(/^\r?\n\r?\n/, ""); eat(blk); }
+        return pump();
+      });
+    }
+    return pump().then(function () { if (buf.trim()) eat(buf); }, function () { cut = true; }).then(function () { clearTimeout(idle); return { out: out, stop: stop, err: err, cut: cut }; });
+  }
+  var _ub0 = window.UPD321_BUSY; window.UPD321_BUSY = function () { try { if (window.__xzStreaming) return true; } catch (e) { } return _ub0 ? _ub0() : false; };
   var pendingAsk = null;
   var pendingAskAutoSend = false;
   var msgIdSeq = 0;
@@ -2127,7 +2152,7 @@ var UI_ZS = {
         return;
       }
       if (m.pending) {
-        html += m.partial ? '<div class="msg ai"><div class="msg-body">' + mdToHtml(m.text) + '</div><div class="msg-cont">✍️ ' + esc(L3("小智繼續寫…", "Xiaozhi is still writing…")) + '</div></div>' : '<div class="msg ai">' + esc(m.text) + '</div>';
+        html += m.partial ? '<div class="msg ai"' + (m.live ? ' id="xzlive"' : '') + '><div class="msg-body">' + mdToHtml(m.text) + '</div>' + (m.live ? '' : '<div class="msg-cont">✍️ ' + esc(L3("小智繼續寫…", "Xiaozhi is still writing…")) + '</div>') + '</div>' : '<div class="msg ai">' + esc(m.text) + '</div>';
         return;
       }
       var isFav = !!(m.id && state.user.favorites.some(function (f) { return f.msgId === m.id; }));
@@ -2324,15 +2349,52 @@ var UI_ZS = {
       return -1;
     }
 
-    function post(body) {
+    var noStream = false, LV = { shown: false, timer: 0, txt: "", any: false };
+    window.__xzStreaming = true;   // 串流／回答中：自動更新先不要重整
+    function post(body, onDelta) {
+      var want = !!onDelta && XZ_STREAM_OK && !noStream, ac = want ? new AbortController() : null, tm = 0, b = body;
+      if (ac) { tm = setTimeout(function () { try { ac.abort(); } catch (e) { } }, 75000); b = {}; for (var kk in body) if (Object.prototype.hasOwnProperty.call(body, kk)) b[kk] = body[kk]; b.stream = true; }
       return fetch(XIAOZHI_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(b),
+        signal: ac ? ac.signal : undefined
       }).then(function (r) {
-        if (!r.ok) throw new Error("proxy error " + r.status);
+        if (!r.ok) { clearTimeout(tm); throw new Error("proxy error " + r.status); }
+        var ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
+        if (want && /text\/event-stream/i.test(ct) && r.body && r.body.getReader) {
+          clearTimeout(tm);   // 已經開始收字，改由「閒置 30 秒」把關
+          return readSSE(r, onDelta, 30000, ac).then(function (g) {
+            if (!g.out) { noStream = true; return post(body); }   // 空串流：改用非串流再試一次
+            return { content: [{ type: "text", text: g.out }], stop_reason: (g.cut || g.err) ? "max_tokens" : (g.stop || "") };   // 中途斷線：當作被截斷，交給「接著寫完」
+          });
+        }
+        clearTimeout(tm);
         return r.json();
-      });
+      }, function (e) { clearTimeout(tm); throw e; });
+    }
+    function keepRender() {
+      var lg0 = qs("#chatlog"), y0 = lg0 ? lg0.scrollTop : 0, wy = window.pageYOffset || 0;
+      renderCompanion(qs("#view"), chId);
+      var lg1 = qs("#chatlog"); if (lg1) lg1.scrollTop = y0; try { window.scrollTo(0, wy); } catch (e) { }
+    }
+    /* 逐字顯示：第一個字到才整頁重畫一次（「…」換成回答），之後只更新這一則的內文，約每 100 毫秒一次 */
+    function liveCb(base) {
+      return function (part) {
+        var txt = base ? joinPiece(base, part) : part; LV.txt = txt;
+        var i = findMsgIdxById(thinkingId); if (i < 0) return;
+        var m = chatSession.messages[i]; m.text = txt;
+        if (!LV.shown) {
+          var first = !LV.any; LV.shown = true; LV.any = true; m.partial = true; m.live = true;
+          if (first) {
+            renderCompanion(qs("#view"), chId);
+            setTimeout(function () { var el = document.getElementById("xzlive"); if (el) { try { el.scrollIntoView({ block: "start" }); } catch (e) { } } }, 80);
+          } else keepRender();
+          return;
+        }
+        if (LV.timer) return;
+        LV.timer = setTimeout(function () { LV.timer = 0; var el = qs("#xzlive .msg-body"); if (el) el.innerHTML = mdToHtml(LV.txt); }, 100);
+      };
     }
     var contN = 0;
     function joinPiece(acc, piece) {
@@ -2349,8 +2411,9 @@ var UI_ZS = {
       if ((stop === "max_tokens" || stop === "length") && contN < 4) {
         contN++;
         var idx0 = findMsgIdxById(thinkingId);
-        if (idx0 >= 0) { chatSession.messages[idx0].text = acc; chatSession.messages[idx0].partial = true; renderCompanion(qs("#view"), chId); var lg = qs("#chatlog"); if (lg) lg.scrollTop = lg.scrollHeight; }
-        return post(mkPayload(hist.concat([{ role: "assistant", content: acc }, { role: "user", content: t().contAsk }]))).then(function (d2) {
+        clearTimeout(LV.timer); LV.timer = 0; LV.shown = false;
+        if (idx0 >= 0) { chatSession.messages[idx0].text = acc; chatSession.messages[idx0].partial = true; chatSession.messages[idx0].live = false; if (LV.any) keepRender(); else { renderCompanion(qs("#view"), chId); var lg = qs("#chatlog"); if (lg) lg.scrollTop = lg.scrollHeight; } }
+        return post(mkPayload(hist.concat([{ role: "assistant", content: acc }, { role: "user", content: t().contAsk }])), liveCb(acc)).then(function (d2) {
           var more = extractReplyText(d2);
           if (!more) return acc;
           return step(joinPiece(acc, more), d2);
@@ -2358,14 +2421,16 @@ var UI_ZS = {
       }
       return acc;
     }
-    post(payload).then(function (data) {
+    post(payload, liveCb("")).then(function (data) {
       return step(extractReplyText(data) || "", data);
     }).then(function (reply) {
       var idx = findMsgIdxById(thinkingId);
       if (idx >= 0) chatSession.messages[idx] = { role: "ai", text: reply || (state.lang === "en" ? "(no reply)" : "（沒有收到回覆）"), id: thinkingId, ok: !!reply };
-      renderCompanion(qs("#view"), chId);
-      var log2 = qs("#chatlog"); if (log2) log2.scrollTop = log2.scrollHeight;
+      clearTimeout(LV.timer); LV.timer = 0; window.__xzStreaming = false;
+      if (LV.any) keepRender();
+      else { renderCompanion(qs("#view"), chId); var log2 = qs("#chatlog"); if (log2) log2.scrollTop = log2.scrollHeight; }
     }).catch(function (err) {
+      clearTimeout(LV.timer); LV.timer = 0; window.__xzStreaming = false;
       var idx2 = findMsgIdxById(thinkingId);
       if (idx2 >= 0) chatSession.messages[idx2] = { role: "ai", text: (state.lang === "en" ? "Connection error. Please try again." : "連線發生問題，請稍後再試。"), id: thinkingId };
       renderCompanion(qs("#view"), chId);
