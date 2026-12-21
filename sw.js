@@ -6,7 +6,7 @@
    ‧ fetch：HTML／JS／JSON／CSS 網路優先（no-cache），離線才用快取；圖片等快取優先；
      version.json 永遠 no-store；影音與 Range 請求不攔截；範圍外（其他 App）與跨網域不碰
    ‧ 1 秒競速（-rf1105）：網路超過 1 秒沒回就先用快取，網路那份繼續下載並更新快取；tts-audio 是朗讀音檔快取，不以 PFX 開頭，不會被清 */
-var VER = '1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221f';
+var VER = '1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221g';
 var PFX = 'ls321-';
 var V = PFX + VER;
 var SHELL = ["./", "./index.html", './bgm321.js', "./app.js", "./aud321.js", "./xz2.js", "./xzm.js", "./cpar.js", "./coread.js", "./peerjs.min.js", "./upd321.js", "./manifest.json", "./icon-72.png", "./icon-96.png", "./icon-128.png", "./icon-144.png", "./icon-152.png", "./icon-180.png", "./icon-192.png", "./icon-384.png", "./icon-512.png", "./icon-1024.png", "./data.zh.index.json"];
