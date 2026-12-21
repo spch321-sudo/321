@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h";
+  var VERSION = "1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222";
   window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
@@ -674,7 +674,7 @@ var UI_ZS = {
   function spkGetAudio() {
     if (!spk.audio) {
       spk.audio = new Audio();
-      spk.audio.preload = "auto";
+      spk.audio.preload = "auto"; ttsApplyRate(spk.audio);
       try { spk.audio.playsInline = true; spk.audio.setAttribute("playsinline", ""); } catch (e) {}
     }
     return spk.audio;
@@ -768,6 +768,15 @@ var UI_ZS = {
   var WD_RE = /^(請查考原文字義|请查考原文字义|Please explain the original-language meaning)/;
   var ttsDownUntil = 0;
   function ttsRatePct() { var r = state.user.ttsRate; return r === "slow" ? "-15%" : (r === "fast" ? "+15%" : "+0%"); }
+  /* sp1222：真人語音一律以正常語速（+0%）向雲端合成，快慢改由手機端 playbackRate 調整（音調不變）；倍率由 ttsRatePct() 解析 */
+  function ttsApplyRate(el) {
+    try {
+      var p = parseFloat(ttsRatePct()), f = 1 + (isFinite(p) ? p : 0) / 100; if (!(f > 0)) f = 1;
+      el.defaultPlaybackRate = f; el.playbackRate = f;
+      el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true;
+    } catch (e) {}
+  }
+  function ttsPbRate(el) { try { var r = (el || spk.audio || {}).playbackRate; return r > 0 ? r : 1; } catch (e) { return 1; } }
   function ttsRateNative() { var r = state.user.ttsRate; return r === "slow" ? 0.85 : (r === "fast" ? 1.15 : 1); }
   var ttsWd = null;
   function ttsWdClear() { if (ttsWd) { clearTimeout(ttsWd); ttsWd = null; } }
@@ -902,7 +911,7 @@ var UI_ZS = {
     } catch (e) {}
   }
   function yunFetchBuffer(piece, quick) {
-    var voice = ttsVoiceName(), rate = ttsRatePct();
+    var voice = ttsVoiceName(), rate = "+0%";   /* sp1222：雲端固定正常語速，快取鍵共用 */
     var key = ttsCacheKeyFor(voice, rate + (spkTalk ? "|talk" : ""), piece);
     if (TTS_INFLIGHT[key]) return TTS_INFLIGHT[key];
     var canCache = ("caches" in window) && ("Request" in window);
@@ -973,15 +982,16 @@ var UI_ZS = {
       var a = spkGetAudio();
       var oldSrc = a.src;
       a.onended = null; a.onerror = null; a.ontimeupdate = null;
+      ttsApplyRate(a);   /* sp1222：設 src 之前套語速 */
       a.src = url;
       if (oldSrc) { try { URL.revokeObjectURL(oldSrc); } catch (e) {} }
       var wi = spk.idx;
       a.ontimeupdate = function () {
         if (myToken !== spk.token || spk.idx !== wi) return;
         var dd = a.duration;
-        if (dd && isFinite(dd) && dd > 0) ttsWdArm(myToken, wi, Math.max(3000, (dd - a.currentTime) * 1000 + 5000), function () { spk.idx++; spkAdvanceAzure(myToken); });
+        if (dd && isFinite(dd) && dd > 0) ttsWdArm(myToken, wi, Math.max(3000, (dd - a.currentTime) * 1000 / ttsPbRate(a) + 5000), function () { spk.idx++; spkAdvanceAzure(myToken); });
       };
-      ttsWdArm(myToken, wi, Math.min(120000, Math.max(15000, piece.length * 480 + 10000)), function () { spk.idx++; spkAdvanceAzure(myToken); });
+      ttsWdArm(myToken, wi, Math.min(120000, Math.max(15000, piece.length * 480 / ttsPbRate(a) + 10000)), function () { spk.idx++; spkAdvanceAzure(myToken); });
       a.onended = function () { ttsWdClear(); a.ontimeupdate = null; if (myToken === spk.token) { spk.idx++; spkAdvanceAzure(myToken); } };
       a.onerror = function () {
         if (myToken !== spk.token) return;
@@ -2930,7 +2940,7 @@ var UI_ZS = {
     qsa("#themeswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-theme") === state.user.theme); b.addEventListener("click", function () { state.user.theme = b.getAttribute("data-theme"); saveUser(); applyTheme(); renderMe(view); }); });
     qsa("#fontswitch button", view).forEach(function (b) { b.classList.toggle("active", parseInt(b.getAttribute("data-font"), 10) === state.font); b.addEventListener("click", function () { setFont(parseInt(b.getAttribute("data-font"), 10)); renderMe(view); }); });
     qsa("#voiceswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-voice") === curVoiceId); b.addEventListener("click", function () { setTtsVoice(state.lang, b.getAttribute("data-voice")); renderMe(view); }); });
-    qsa("#rateswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-rate") === (state.user.ttsRate || "normal")); b.addEventListener("click", function () { state.user.ttsRate = b.getAttribute("data-rate"); saveUser(); if (spk.active) spkStopAll(); renderMe(view); }); });
+    qsa("#rateswitch button", view).forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-rate") === (state.user.ttsRate || "normal")); b.addEventListener("click", function () { state.user.ttsRate = b.getAttribute("data-rate"); saveUser(); if (spk.active) { if (spk.mode === "azure" && spk.audio) { ttsApplyRate(spk.audio); } else spkStopAll(); } renderMe(view); }); });
     qsa(".favdel", view).forEach(function (b) { b.addEventListener("click", function () { var id = b.getAttribute("data-favid"); state.user.favorites = state.user.favorites.filter(function (f) { return f.msgId !== id; }); saveUser(); renderMe(view); }); });
     qs("#exportData", view).addEventListener("click", function () {
       try {
