@@ -5,7 +5,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222";
+  var VERSION = "1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224";
   window.APPVER = VERSION;  // upd321.js（自動更新掛件）讀這個版本號
   var STORAGE_KEY = "ls321_user_v1";
   var LANG_KEY = "ls321_lang";
@@ -217,7 +217,7 @@ var UI_ZS = {
       { id: "brian", voice: "en-US-BrianNeural", label: "Brian" },
     ],
   };
-  var TTS_VOICE_DEFAULT = { zh: "yunjhe", zs: "yunfan", en: "andrew" };
+  var TTS_VOICE_DEFAULT = { zh: "xiaochen", zs: "xiaochen", en: "andrew" };   /* 繁、簡中文預設朗讀聲音：曉辰 */
 
   // ---------------------------------------------------------------
   // Highlight colors — picked from the "顏色" swatch row inside the reflection sheet, stored
