@@ -613,14 +613,14 @@ else if(l==="zs"){q("bootText","落实321载入中…");q("bootDiagMsg","载入�
 <div id="prompter" hidden></div>
 
 <script src="aud321.js"></script>
-<script src="xz2.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224"></script>
+<script src="xz2.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224-sh1226"></script>
 <script src="app.js"></script>
 <script src="coread.js?v=1.4.3"></script>
 <script>window.UPD321_PFX=["ls321-"];</script>
-<script src="upd321.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224"></script>
+<script src="upd321.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224-sh1226"></script>
 <script>UPD321.mountWhen("#themeswitch","end",".card");</script>
 <script src="xzm.js?v=xzm1103"></script>
-<script src="cpar.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224"></script>
+<script src="cpar.js?v=1.4.6-xz1103-xzm1103-rf1105-cs1109-lg1111-st1205-pn1220-bg1221h-sp1222-pn1222-xc1224-sh1226"></script>
 <script>try{XZM.install(XZM.preset.mini({host:'ls',slug:'321',appZh:'落實321',appEn:'Living Out 321'}));}catch(e){}</script>
 <script id="gxuScript">/* ===== GXU 美圖工作室（獨立版，v1.3.202610201200）：不依賴本 App 的內部結構，自帶狀態、我的作品與入口 ===== */
 (function () {
@@ -2908,7 +2908,7 @@ function mx_strBytes(s){const a=new Uint8Array(s.length);for(let i=0;i<s.length;
     if (!b) return saveImg();
     const jpg = b.type === 'image/jpeg', f = new File([b], fileBase() + (jpg ? '.jpg' : '.png'), { type: jpg ? 'image/jpeg' : 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [f] })) {
-      try { await navigator.share({ files: [f], text: sc(verseText() + (item.ref ? '\n—— ' + item.ref : '')) }); return; }
+      try { await navigator.share({ files: [f] }); return; }
       catch (e) { if (e && e.name === 'AbortError') return; }
     }
     saveImg();
